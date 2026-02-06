@@ -1,0 +1,203 @@
+[
+	{
+		"inputs": [
+			{"internalType": "uint8", "name": "_nombreSecret", "type": "uint8"},
+			{"internalType": "address payable", "name": "_joueurB", "type": "address"},
+			{"internalType": "uint8", "name": "_essaisMax", "type": "uint8"}
+		],
+		"stateMutability": "payable",
+		"type": "constructor"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{"indexed": true, "internalType": "address", "name": "joueurB", "type": "address"},
+			{"indexed": false, "internalType": "uint256", "name": "miseB", "type": "uint256"},
+			{"indexed": false, "internalType": "uint256", "name": "potTotal", "type": "uint256"}
+		],
+		"name": "JoueurBARejoint",
+		"type": "event"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{"indexed": true, "internalType": "address", "name": "joueurA", "type": "address"},
+			{"indexed": true, "internalType": "address", "name": "joueurB", "type": "address"},
+			{"indexed": false, "internalType": "uint8", "name": "essaisMax", "type": "uint8"},
+			{"indexed": false, "internalType": "uint256", "name": "miseA", "type": "uint256"}
+		],
+		"name": "PartieCreee",
+		"type": "event"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{"indexed": true, "internalType": "address", "name": "gagnant", "type": "address"},
+			{"indexed": false, "internalType": "string", "name": "raison", "type": "string"},
+			{"indexed": false, "internalType": "uint256", "name": "gain", "type": "uint256"}
+		],
+		"name": "PartieTerminee",
+		"type": "event"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{"indexed": true, "internalType": "address", "name": "joueur", "type": "address"},
+			{"indexed": false, "internalType": "uint8", "name": "nombre", "type": "uint8"},
+			{"indexed": false, "internalType": "uint8", "name": "reponse", "type": "uint8"},
+			{"indexed": false, "internalType": "uint8", "name": "essaisRestants", "type": "uint8"}
+		],
+		"name": "Proposition",
+		"type": "event"
+	},
+	{
+		"inputs": [],
+		"name": "derniereReponse",
+		"outputs": [{"internalType": "enum DevineNombreV2.Reponse", "name": "", "type": "uint8"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "derniereReponseTexte",
+		"outputs": [{"internalType": "string", "name": "", "type": "string"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "essaisMax",
+		"outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "essaisRestants",
+		"outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "essaisUtilises",
+		"outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "etat",
+		"outputs": [
+			{"internalType": "bool", "name": "_termine", "type": "bool"},
+			{"internalType": "uint8", "name": "_essaisUtilises", "type": "uint8"},
+			{"internalType": "uint8", "name": "_essaisMax", "type": "uint8"},
+			{"internalType": "string", "name": "_derniereReponse", "type": "string"},
+			{"internalType": "address", "name": "_gagnant", "type": "address"},
+			{"internalType": "string", "name": "_raison", "type": "string"}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "gagnant",
+		"outputs": [{"internalType": "address", "name": "", "type": "address"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "gainGagnant",
+		"outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "infoMises",
+		"outputs": [
+			{"internalType": "uint256", "name": "_miseA", "type": "uint256"},
+			{"internalType": "uint256", "name": "_miseB", "type": "uint256"},
+			{"internalType": "uint256", "name": "_pot", "type": "uint256"},
+			{"internalType": "uint256", "name": "_gainGagnant", "type": "uint256"},
+			{"internalType": "bool", "name": "_joueurBARejoint", "type": "bool"}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "joueurA",
+		"outputs": [{"internalType": "address payable", "name": "", "type": "address"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "joueurB",
+		"outputs": [{"internalType": "address payable", "name": "", "type": "address"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "joueurBARejoint",
+		"outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "miseA",
+		"outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "miseB",
+		"outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "pot",
+		"outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [{"internalType": "uint8", "name": "_proposition", "type": "uint8"}],
+		"name": "proposer",
+		"outputs": [{"internalType": "enum DevineNombreV2.Reponse", "name": "", "type": "uint8"}],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "raisonFin",
+		"outputs": [{"internalType": "string", "name": "", "type": "string"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "rejoindre",
+		"outputs": [],
+		"stateMutability": "payable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "termine",
+		"outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"stateMutability": "payable",
+		"type": "receive"
+	}
+]

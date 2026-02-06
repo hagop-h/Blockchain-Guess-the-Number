@@ -1,0 +1,779 @@
+"""
+DApp - Devine Nombre
+Application Streamlit pour interagir avec le smart contract DevineNombre
+Compatible avec Version 1, 2, 3 et 4 du contrat
+"""
+
+import streamlit as st
+import json
+from web3 import Web3
+from eth_account import Account
+
+
+def normalize_hex(value, label, expected_len=None, max_len=None):
+    value_clean = "".join(value.split())
+    hex_part = value_clean[2:] if value_clean.lower().startswith("0x") else value_clean
+    if not hex_part or any(c not in "0123456789abcdefABCDEF" for c in hex_part):
+        raise ValueError(f"{label} invalide: utilisez uniquement des caracteres hex (0-9, a-f).")
+    if expected_len is not None and len(hex_part) != expected_len:
+        raise ValueError(f"{label} invalide: longueur attendue {expected_len} hex.")
+    if max_len is not None and len(hex_part) > max_len:
+        raise ValueError(f"{label} invalide: {max_len} hex max.")
+    return "0x" + hex_part
+
+# Configuration de la page
+st.set_page_config(
+    page_title="Devine Nombre - DApp",
+    page_icon="🎲",
+    layout="wide"
+)
+
+# CSS personnalisé - Thème sombre lisible
+st.markdown("""
+<style>
+    .main-title {
+        text-align: center;
+        color: #FFD700;
+        font-size: 3em;
+        margin-bottom: 20px;
+        text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+    }
+    .response-plus-grand {
+        color: #FF6B6B;
+        font-size: 1.8em;
+        font-weight: bold;
+        background-color: #3D2626;
+        padding: 15px;
+        border-radius: 10px;
+        text-align: center;
+    }
+    .response-plus-petit {
+        color: #4ECDC4;
+        font-size: 1.8em;
+        font-weight: bold;
+        background-color: #1D3D3B;
+        padding: 15px;
+        border-radius: 10px;
+        text-align: center;
+    }
+    .response-correct {
+        color: #95E616;
+        font-size: 1.8em;
+        font-weight: bold;
+        background-color: #2D3D1D;
+        padding: 15px;
+        border-radius: 10px;
+        text-align: center;
+    }
+    .info-box {
+        background-color: #1E3A5F;
+        padding: 20px;
+        border-radius: 10px;
+        border-left: 5px solid #4DA6FF;
+        color: #E8E8E8;
+    }
+    .info-box h3, .info-box h4 {
+        color: #4DA6FF;
+    }
+    .warning-box {
+        background-color: #4A3F2A;
+        padding: 20px;
+        border-radius: 10px;
+        border-left: 5px solid #FFB74D;
+        color: #E8E8E8;
+    }
+    .warning-box h4 {
+        color: #FFB74D;
+    }
+    .success-box {
+        background-color: #2A4A2A;
+        padding: 20px;
+        border-radius: 10px;
+        border-left: 5px solid #81C784;
+        color: #E8E8E8;
+    }
+    .eth-box {
+        background-color: #3D3D1D;
+        padding: 15px;
+        border-radius: 10px;
+        border: 2px solid #FFD700;
+        margin: 10px 0;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Titre principal
+st.markdown('<h1 class="main-title">🎲 Devine Nombre - DApp</h1>', unsafe_allow_html=True)
+
+# Initialisation de l'état de session
+if 'contract' not in st.session_state:
+    st.session_state.contract = None
+if 'web3' not in st.session_state:
+    st.session_state.web3 = None
+if 'connected' not in st.session_state:
+    st.session_state.connected = False
+if 'history' not in st.session_state:
+    st.session_state.history = []
+if 'version' not in st.session_state:
+    st.session_state.version = "Version 1"
+if 'partie_id' not in st.session_state:
+    st.session_state.partie_id = 0
+
+# Sidebar pour la configuration
+with st.sidebar:
+    st.header("⚙️ Configuration")
+    
+    # Sélection de la version du contrat
+    version = st.selectbox(
+        "Version du contrat",
+        ["Version 1 - Base", "Version 2 - Récompenses ETH", "Version 3 - Multi-Parties", "Version 4 - Avancée Sécurisée"],
+        index=0
+    )
+    st.session_state.version = version
+    
+    # Description de la version
+    if "Version 1" in version:
+        st.info("🎮 Jeu simple: devinez le nombre entre 1 et 100")
+    elif "Version 2" in version:
+        st.info("💰 Avec mises ETH: le gagnant remporte tout le pot!")
+    elif "Version 3" in version:
+        st.info("🎯 Multi-parties: plusieurs jeux simultanés sur un seul contrat")
+    elif "Version 4" in version:
+        st.info("🔐 Version avancée: commit-reveal, historique, stats, timeouts")
+    
+    st.divider()
+    
+    # Configuration du réseau
+    st.subheader("🌐 Réseau Ethereum")
+    
+    network_options = {
+        "Localhost (Ganache/Hardhat)": "http://127.0.0.1:8545",
+        "Sepolia Testnet": "https://ethereum-sepolia-rpc.publicnode.com",
+        "Personnalisé": ""
+    }
+    
+    network_choice = st.selectbox("Réseau", list(network_options.keys()))
+    
+    if network_choice == "Personnalisé":
+        rpc_url = st.text_input("URL RPC", placeholder="https://...")
+    else:
+        rpc_url = st.text_input("URL RPC", value=network_options[network_choice])
+    
+    st.divider()
+    
+    # Chargement de l'ABI
+    st.subheader("📄 ABI du Contrat")
+    
+    abi_method = st.radio("Méthode de chargement", ["Fichier JSON", "Coller l'ABI"])
+    
+    abi = None
+    if abi_method == "Fichier JSON":
+        uploaded_file = st.file_uploader("Charger le fichier ABI (JSON)", type=['json'])
+        if uploaded_file is not None:
+            try:
+                abi = json.load(uploaded_file)
+                st.success("✅ ABI chargé!")
+            except Exception as e:
+                st.error(f"Erreur: {e}")
+    else:
+        abi_text = st.text_area("Coller l'ABI JSON ici", height=150)
+        if abi_text:
+            try:
+                abi = json.loads(abi_text)
+                st.success("✅ ABI valide!")
+            except Exception as e:
+                st.error(f"ABI invalide: {e}")
+    
+    st.divider()
+    
+    # Adresse du contrat
+    st.subheader("📍 Adresse du Contrat")
+    contract_address = st.text_input(
+        "Adresse du contrat déployé",
+        placeholder="0x..."
+    )
+    
+    st.divider()
+    
+    # Clé privée du joueur B
+    st.subheader("🔑 Compte Joueur B")
+    st.warning("⚠️ Ne jamais utiliser une clé privée avec de vrais fonds!")
+    
+    private_key = st.text_input(
+        "Clé privée (pour signer)",
+        type="password",
+        placeholder="0x..."
+    )
+    
+    # ID de la partie (Version 3 et 4)
+    if "Version 3" in version or "Version 4" in version:
+        st.divider()
+        st.subheader("🎯 ID de la Partie")
+        st.session_state.partie_id = st.number_input(
+            "ID de la partie à jouer",
+            min_value=0,
+            value=0,
+            step=1
+        )
+    
+    # Bouton de connexion
+    if st.button("🔗 Connecter", type="primary", use_container_width=True):
+        if rpc_url and abi and contract_address:
+            try:
+                web3 = Web3(Web3.HTTPProvider(rpc_url))
+                
+                if web3.is_connected():
+                    contract_address_checksum = Web3.to_checksum_address(contract_address)
+                    contract = web3.eth.contract(
+                        address=contract_address_checksum,
+                        abi=abi
+                    )
+                    
+                    st.session_state.web3 = web3
+                    st.session_state.contract = contract
+                    st.session_state.connected = True
+                    st.session_state.history = []
+                    
+                    st.success("✅ Connecté!")
+                    st.rerun()
+                else:
+                    st.error("❌ Connexion impossible")
+            except Exception as e:
+                st.error(f"❌ Erreur: {e}")
+        else:
+            st.error("⚠️ Remplissez tous les champs")
+
+# Zone principale
+if st.session_state.connected and st.session_state.contract:
+    contract = st.session_state.contract
+    web3 = st.session_state.web3
+    version = st.session_state.version
+    
+    # Affichage de l'état de connexion
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric("Réseau", f"Chain ID: {web3.eth.chain_id}")
+    with col2:
+        st.metric("Block actuel", web3.eth.block_number)
+    with col3:
+        version_short = version.split(" - ")[0]
+        st.metric("Version", version_short)
+    
+    st.divider()
+    
+    try:
+        # Vérifier d'abord s'il y a des parties créées (pour V3/V4)
+        nb_parties = 0
+        try:
+            nb_parties = contract.functions.nombreParties().call()
+        except:
+            nb_parties = 1  # V1/V2 n'ont pas nombreParties, on suppose qu'il y a une partie
+        
+        if nb_parties == 0:
+            st.warning("⚠️ Aucune partie n'existe encore sur ce contrat!")
+            st.markdown("""
+            <div class="info-box">
+            <h4>📋 Comment créer une partie sur Remix ?</h4>
+            
+            <p>Contrairement aux versions 1 et 2, les versions 3 et 4 utilisent un <strong>factory pattern</strong> : 
+            le contrat est déployé "vide", puis vous créez des parties avec la fonction <code>creerPartie</code>.</p>
+            
+            <h4>🔧 Étapes à suivre :</h4>
+            <ol>
+                <li><strong>Ouvrez Remix</strong> et allez dans l'onglet <strong>"Deploy & Run Transactions"</strong></li>
+                <li>Dans la section <strong>"Deployed Contracts"</strong>, trouvez votre contrat déployé</li>
+                <li>Cliquez sur la flèche pour développer les fonctions du contrat</li>
+                <li>Trouvez la fonction orange <strong><code>creerPartie</code></strong></li>
+                <li>Remplissez les paramètres :
+                    <ul>
+                        <li><code>_nombreSecret</code> : le nombre à deviner (1-100)</li>
+                        <li><code>_joueurB</code> : l'adresse Ethereum du joueur B (ex: 0x123...)</li>
+                        <li><code>_essaisMax</code> : nombre d'essais autorisés (ex: 7)</li>
+                    </ul>
+                </li>
+                <li><strong>Optionnel - Ajouter une mise :</strong> Dans le champ <strong>"VALUE"</strong> en haut, 
+                entrez un montant (ex: 0.1 Ether)</li>
+                <li>Cliquez sur <strong>"transact"</strong> et confirmez dans MetaMask</li>
+                <li>Attendez la confirmation de la transaction</li>
+                <li><strong>Rafraîchissez cette page</strong> (F5) pour voir la partie créée</li>
+            </ol>
+            
+            <p>💡 <strong>Astuce :</strong> La partie créée aura l'ID <strong>0</strong>. 
+            Chaque nouvelle partie aura un ID incrémenté (1, 2, 3...)</p>
+            </div>
+            """, unsafe_allow_html=True)
+            st.stop()
+        
+        # Variables communes
+        joueur_a = contract.functions.joueurA().call()
+        joueur_b = contract.functions.joueurB().call()
+        essais_max = contract.functions.essaisMax().call()
+        essais_utilises = contract.functions.essaisUtilises().call()
+        termine = contract.functions.termine().call()
+        
+        # Variables spécifiques Version 2 et 3
+        mise_a = 0
+        mise_b = 0
+        pot = 0
+        joueur_b_a_rejoint = True
+        
+        if "Version 2" in version:
+            try:
+                mise_a = contract.functions.miseA().call()
+                mise_b = contract.functions.miseB().call()
+                pot = contract.functions.pot().call()
+                joueur_b_a_rejoint = contract.functions.joueurBARejoint().call()
+            except:
+                pass
+        
+        # Variable spécifique V4 - Tour par tour
+        attente_reponse = False
+        proposition_en_attente = 0
+        
+        if "Version 3" in version:
+            try:
+                partie_id = st.session_state.partie_id
+                # Utiliser les nouvelles fonctions séparées
+                partie_base = contract.functions.getPartieBase(partie_id).call()
+                joueur_a = partie_base[0]
+                joueur_b = partie_base[1]
+                essais_max = partie_base[2]
+                essais_utilises = partie_base[3]
+                termine = partie_base[4]
+                joueur_b_a_rejoint = partie_base[5]
+                
+                partie_mises = contract.functions.getPartieMises(partie_id).call()
+                mise_a = partie_mises[0]
+                mise_b = partie_mises[1]
+                pot = partie_mises[2]
+            except Exception as e:
+                st.warning(f"Partie {partie_id} non trouvée ou erreur: {e}")
+        
+        if "Version 4" in version:
+            try:
+                partie_id = st.session_state.partie_id
+                # V4 utilise des mappings publics directement
+                joueur_a = contract.functions.joueurAPartie(partie_id).call()
+                joueur_b = contract.functions.joueurBPartie(partie_id).call()
+                essais_max = contract.functions.essaisMaxPartie(partie_id).call()
+                essais_utilises = contract.functions.essaisUtilisesPartie(partie_id).call()
+                termine = contract.functions.terminePartie(partie_id).call()
+                joueur_b_a_rejoint = contract.functions.joueurBRejoindre(partie_id).call()
+                mise_a = contract.functions.miseAPartie(partie_id).call()
+                mise_b = contract.functions.miseBPartie(partie_id).call()
+                pot = contract.functions.potPartie(partie_id).call()
+                # V4 Tour par tour: vérifier si en attente de réponse de A
+                attente_reponse = contract.functions.attenteReponse(partie_id).call()
+                proposition_en_attente = contract.functions.propositionEnAttente(partie_id).call()
+            except Exception as e:
+                st.warning(f"Partie {partie_id} non trouvée ou erreur: {e}")
+        
+        # Affichage des informations du jeu
+        st.subheader("📊 État du Jeu")
+        
+        col1, col2 = st.columns(2)
+        
+        with col1:
+            st.markdown("**👤 Joueurs**")
+            st.code(f"Joueur A: {joueur_a}")
+            st.code(f"Joueur B: {joueur_b}")
+            
+            # Afficher les mises pour V2/V3/V4
+            if "Version 2" in version or "Version 3" in version or "Version 4" in version:
+                if mise_a > 0:
+                    st.markdown("**💰 Mises**")
+                    mise_a_eth = web3.from_wei(mise_a, 'ether')
+                    mise_b_eth = web3.from_wei(mise_b, 'ether')
+                    pot_eth = web3.from_wei(pot, 'ether')
+                    
+                    st.markdown(f"""
+                    <div class="eth-box">
+                        <p>🅰️ Mise A: <strong>{mise_a_eth} ETH</strong></p>
+                        <p>🅱️ Mise B: <strong>{mise_b_eth} ETH</strong></p>
+                        <p>🏆 Pot Total: <strong>{pot_eth} ETH</strong></p>
+                    </div>
+                    """, unsafe_allow_html=True)
+        
+        with col2:
+            progress = essais_utilises / essais_max if essais_max > 0 else 0
+            st.write(f"**🎯 Essais:** {essais_utilises} / {essais_max}")
+            st.progress(progress)
+            
+            status = "🔴 Terminée" if termine else "🟢 En cours"
+            st.write(f"**📌 Statut:** {status}")
+            
+            # Statut de rejoindre pour V2/V3/V4
+            if ("Version 2" in version or "Version 3" in version or "Version 4" in version) and mise_a > 0:
+                if joueur_b_a_rejoint:
+                    st.success("✅ Joueur B a rejoint la partie")
+                else:
+                    st.warning("⏳ En attente que B rejoigne avec sa mise")
+            
+            # Statut tour par tour pour V4
+            if "Version 4" in version:
+                if attente_reponse:
+                    st.warning(f"⏳ Proposition {proposition_en_attente} en attente - A doit répondre")
+                else:
+                    st.success("🎮 B peut proposer un nombre")
+            
+            if termine:
+                try:
+                    gagnant = contract.functions.gagnant().call()
+                    raison = contract.functions.raisonFin().call()
+                    st.success(f"🏆 Gagnant: {gagnant[:10]}...")
+                    st.info(f"📝 Raison: {raison}")
+                except:
+                    pass
+        
+        # Dernière réponse
+        try:
+            if "Version 3" in version or "Version 4" in version:
+                derniere_reponse = contract.functions.derniereReponseTextePartie(st.session_state.partie_id).call()
+            else:
+                derniere_reponse = contract.functions.derniereReponseTexte().call()
+            
+            if derniere_reponse != "AUCUNE":
+                st.subheader("📢 Dernière Réponse")
+                if derniere_reponse == "PLUS_GRAND":
+                    st.markdown('<p class="response-plus-grand">⬆️ PLUS GRAND - Le nombre secret est plus grand!</p>', unsafe_allow_html=True)
+                elif derniere_reponse == "PLUS_PETIT":
+                    st.markdown('<p class="response-plus-petit">⬇️ PLUS PETIT - Le nombre secret est plus petit!</p>', unsafe_allow_html=True)
+                elif derniere_reponse == "CORRECT":
+                    st.markdown('<p class="response-correct">🎉 CORRECT - Bravo, vous avez trouvé!</p>', unsafe_allow_html=True)
+        except:
+            pass
+        
+        st.divider()
+        
+        # Zone de jeu
+        if not termine:
+            # ═══════════════════════════════════════════════════════════════
+            # SECTION JOUEUR A - Répondre (V4 Tour par Tour)
+            # ═══════════════════════════════════════════════════════════════
+            if "Version 4" in version and attente_reponse:
+                st.subheader("🅰️ Joueur A - Répondre à la Proposition")
+                st.warning(f"📨 Joueur B a proposé : **{proposition_en_attente}**")
+                st.info("Entrez votre nombre secret et sel pour répondre (le contrat vérifiera le hash)")
+                
+                col_a1, col_a2 = st.columns(2)
+                with col_a1:
+                    nombre_secret_a = st.number_input(
+                        "Votre nombre secret (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=50,
+                        step=1,
+                        key="nombre_secret_a"
+                    )
+                with col_a2:
+                    sel_a = st.text_input(
+                        "Votre sel (bytes32)",
+                        placeholder="0x1234...",
+                        key="sel_a"
+                    )
+                
+                private_key_a = st.text_input(
+                    "🔑 Clé privée Joueur A",
+                    type="password",
+                    placeholder="0x...",
+                    key="pk_a"
+                )
+                
+                if st.button("📤 Répondre à B", type="primary", key="btn_repondre"):
+                    if private_key_a and sel_a:
+                        try:
+                            pk_clean = normalize_hex(private_key_a, "Cle privee", expected_len=64)
+                            account_a = Account.from_key(pk_clean)
+                            
+                            if account_a.address.lower() != joueur_a.lower():
+                                st.error(f"⚠️ Votre adresse ne correspond pas au joueur A")
+                            else:
+                                # Convertir le sel en bytes32
+                                sel_hex = normalize_hex(sel_a, "Sel", max_len=64)[2:]
+                                sel_bytes = bytes.fromhex(sel_hex.zfill(64))
+                                
+                                nonce = web3.eth.get_transaction_count(account_a.address)
+                                partie_id = st.session_state.partie_id
+                                
+                                tx = contract.functions.repondre(
+                                    partie_id,
+                                    nombre_secret_a,
+                                    sel_bytes
+                                ).build_transaction({
+                                    'from': account_a.address,
+                                    'nonce': nonce,
+                                    'gas': 200000,
+                                    'gasPrice': web3.eth.gas_price
+                                })
+                                
+                                signed_tx = web3.eth.account.sign_transaction(tx, pk_clean)
+                                tx_hash = web3.eth.send_raw_transaction(signed_tx.raw_transaction)
+                                
+                                with st.spinner("⏳ Transaction en cours..."):
+                                    receipt = web3.eth.wait_for_transaction_receipt(tx_hash)
+                                
+                                if receipt.status == 1:
+                                    st.success("✅ Réponse envoyée!")
+                                    st.rerun()
+                                else:
+                                    st.error("❌ Transaction échouée - vérifiez le hash!")
+                        except ValueError as e:
+                            st.error(f"❌ Erreur: {e}")
+                        except Exception as e:
+                            st.error(f"❌ Erreur: {e}")
+                    else:
+                        st.warning("⚠️ Remplissez la clé privée et le sel")
+                
+                st.divider()
+            
+            # Bouton Rejoindre pour V2/V3/V4 (si B n'a pas encore rejoint)
+            if ("Version 2" in version or "Version 3" in version or "Version 4" in version) and mise_a > 0 and not joueur_b_a_rejoint:
+                st.subheader("🤝 Rejoindre la Partie")
+                
+                mise_requise = web3.from_wei(mise_a, 'ether')
+                st.info(f"💰 Mise requise: {mise_requise} ETH")
+                
+                if st.button("💰 Rejoindre avec mise", type="primary"):
+                    if private_key:
+                        try:
+                            pk_clean = normalize_hex(private_key, "Cle privee", expected_len=64)
+                            account = Account.from_key(pk_clean)
+                            
+                            if account.address.lower() != joueur_b.lower():
+                                st.error(f"⚠️ Votre adresse ne correspond pas au joueur B")
+                            else:
+                                nonce = web3.eth.get_transaction_count(account.address)
+                                
+                                if "Version 3" in version or "Version 4" in version:
+                                    tx = contract.functions.rejoindre(st.session_state.partie_id).build_transaction({
+                                        'from': account.address,
+                                        'nonce': nonce,
+                                        'gas': 150000,
+                                        'gasPrice': web3.eth.gas_price,
+                                        'value': mise_a
+                                    })
+                                else:
+                                    tx = contract.functions.rejoindre().build_transaction({
+                                        'from': account.address,
+                                        'nonce': nonce,
+                                        'gas': 150000,
+                                        'gasPrice': web3.eth.gas_price,
+                                        'value': mise_a
+                                    })
+                                
+                                signed_tx = web3.eth.account.sign_transaction(tx, pk_clean)
+                                tx_hash = web3.eth.send_raw_transaction(signed_tx.raw_transaction)
+                                
+                                with st.spinner("⏳ Transaction en cours..."):
+                                    receipt = web3.eth.wait_for_transaction_receipt(tx_hash)
+                                
+                                if receipt.status == 1:
+                                    st.success("✅ Vous avez rejoint la partie!")
+                                    st.rerun()
+                                else:
+                                    st.error("❌ Transaction échouée!")
+                        except ValueError as e:
+                            st.error(f"❌ Erreur: {e}")
+                        except Exception as e:
+                            st.error(f"❌ Erreur: {e}")
+                    else:
+                        st.warning("⚠️ Entrez votre clé privée")
+            
+            # Formulaire de proposition
+            peut_jouer = joueur_b_a_rejoint or mise_a == 0
+            if "Version 4" in version:
+                # V4 Tour par tour: B peut jouer seulement si pas en attente de réponse de A
+                peut_jouer = peut_jouer and not attente_reponse
+            if peut_jouer:
+                st.subheader("🎮 Faire une Proposition")
+                
+                col1, col2, col3 = st.columns([2, 1, 1])
+                
+                with col1:
+                    proposition = st.number_input(
+                        "Votre proposition (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=50,
+                        step=1
+                    )
+                
+                with col2:
+                    st.write("")
+                    st.write("")
+                    proposer_btn = st.button("🚀 Proposer", type="primary", use_container_width=True)
+                
+                with col3:
+                    st.write("")
+                    st.write("")
+                    refresh_btn = st.button("🔄 Rafraîchir", use_container_width=True)
+                
+                if proposer_btn:
+                    if private_key:
+                        try:
+                            pk_clean = normalize_hex(private_key, "Cle privee", expected_len=64)
+                            account = Account.from_key(pk_clean)
+                            
+                            if account.address.lower() != joueur_b.lower():
+                                st.error(f"⚠️ Votre adresse ({account.address}) ne correspond pas au joueur B ({joueur_b})")
+                            else:
+                                nonce = web3.eth.get_transaction_count(account.address)
+                                
+                                # Version 3 et 4 utilisent proposer(partieId, nombre)
+                                if "Version 3" in version or "Version 4" in version:
+                                    partie_id = st.session_state.partie_id
+                                    gas_estimate = contract.functions.proposer(partie_id, proposition).estimate_gas({
+                                        'from': account.address
+                                    })
+                                    tx = contract.functions.proposer(partie_id, proposition).build_transaction({
+                                        'from': account.address,
+                                        'nonce': nonce,
+                                        'gas': gas_estimate + 20000,
+                                        'gasPrice': web3.eth.gas_price
+                                    })
+                                else:
+                                    gas_estimate = contract.functions.proposer(proposition).estimate_gas({
+                                        'from': account.address
+                                    })
+                                    tx = contract.functions.proposer(proposition).build_transaction({
+                                        'from': account.address,
+                                        'nonce': nonce,
+                                        'gas': gas_estimate + 20000,
+                                        'gasPrice': web3.eth.gas_price
+                                    })
+                                
+                                signed_tx = web3.eth.account.sign_transaction(tx, pk_clean)
+                                tx_hash = web3.eth.send_raw_transaction(signed_tx.raw_transaction)
+                                
+                                with st.spinner("⏳ Transaction en cours..."):
+                                    receipt = web3.eth.wait_for_transaction_receipt(tx_hash)
+                                
+                                if receipt.status == 1:
+                                    st.success(f"✅ Transaction réussie!")
+                                    st.session_state.history.append({
+                                        'proposition': proposition,
+                                        'tx_hash': tx_hash.hex()
+                                    })
+                                    st.rerun()
+                                else:
+                                    st.error("❌ Transaction échouée!")
+                        except ValueError as e:
+                            st.error(f"❌ Erreur: {e}")
+                        except Exception as e:
+                            st.error(f"❌ Erreur: {e}")
+                    else:
+                        st.warning("⚠️ Entrez votre clé privée")
+                
+                if refresh_btn:
+                    st.rerun()
+        
+        else:
+            st.markdown('<div class="success-box">', unsafe_allow_html=True)
+            st.subheader("🏁 Partie Terminée!")
+            try:
+                gagnant = contract.functions.gagnant().call()
+                raison = contract.functions.raisonFin().call()
+                
+                if gagnant.lower() == joueur_b.lower():
+                    st.balloons()
+                    st.success(f"🎉 Le Joueur B a gagné! {raison}")
+                else:
+                    st.info(f"😔 Le Joueur A a gagné. {raison}")
+            except:
+                st.info("La partie est terminée.")
+            st.markdown('</div>', unsafe_allow_html=True)
+        
+        # Historique
+        if st.session_state.history:
+            st.divider()
+            st.subheader("📜 Historique de la session")
+            for i, h in enumerate(st.session_state.history, 1):
+                st.write(f"{i}. Proposition: **{h['proposition']}** - Tx: `{h['tx_hash'][:20]}...`")
+    
+    except Exception as e:
+        st.error(f"❌ Erreur: {e}")
+        st.info("Vérifiez l'ABI et l'adresse du contrat.")
+
+else:
+    # Écran d'accueil
+    st.markdown("""
+    <div class="info-box">
+    <h3>🎮 Bienvenue dans Devine Nombre!</h3>
+    <p>Cette DApp vous permet d'interagir avec les smart contracts Devine Nombre déployés sur Ethereum.</p>
+    
+    <h4>📋 Comment jouer:</h4>
+    <ol>
+        <li><strong>Déployez</strong> le contrat (V1, V2, V3 ou V4) sur Remix avec MetaMask</li>
+        <li><strong>Copiez</strong> l'ABI depuis Remix (Compilation > ABI)</li>
+        <li><strong>Copiez</strong> l'adresse du contrat déployé</li>
+        <li><strong>Configurez</strong> la connexion dans la barre latérale</li>
+        <li><strong>Jouez</strong> en proposant des nombres!</li>
+    </ol>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    st.divider()
+    
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        st.subheader("🎮 Version 1")
+        st.markdown("""
+        **Jeu de Base**
+        - Devinez un nombre (1-100)
+        - Essais limités
+        - PLUS GRAND / PLUS PETIT / CORRECT
+        - Sans mise ETH
+        """)
+    
+    with col2:
+        st.subheader("💰 Version 2")
+        st.markdown("""
+        **Avec Récompenses**
+        - Même règles que V1
+        - Joueur A mise en ETH
+        - Joueur B doit miser pareil
+        - Le gagnant remporte tout!
+        """)
+    
+    with col3:
+        st.subheader("🎯 Version 3")
+        st.markdown("""
+        **Multi-Parties**
+        - Un seul contrat déployé
+        - Plusieurs parties simultanées
+        - Avec ou sans mises
+        - Système d'IDs de parties
+        """)
+    
+    with col4:
+        st.subheader("🔐 Version 4")
+        st.markdown("""
+        **Avancée Sécurisée**
+        - Commit-Reveal (hash)
+        - Historique on-chain
+        - Statistiques joueurs
+        - Timeouts & annulation
+        """)
+    
+    st.divider()
+    
+    st.markdown("""
+    <div class="warning-box">
+    <h4>⚠️ Sécurité</h4>
+    <ul>
+        <li>N'utilisez <strong>jamais</strong> une clé privée avec de vrais fonds!</li>
+        <li>Utilisez un réseau de test (Sepolia) ou local (Ganache)</li>
+        <li>La clé privée reste locale et n'est jamais transmise</li>
+    </ul>
+    </div>
+    """, unsafe_allow_html=True)
+
+# Footer
+st.divider()
+st.markdown("""
+<div style="text-align: center; color: #888; font-size: 0.9em;">
+    <p>🎲 Devine Nombre DApp - M2 ISD Blockchain</p>
+    <p>Streamlit + Web3.py | Versions 1, 2, 3 & 4</p>
+</div>
+""", unsafe_allow_html=True)
