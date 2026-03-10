@@ -1,6 +1,6 @@
 # 🎲 Devine Nombre - DApp
 
-Application décentralisée (DApp) Streamlit pour interagir avec les smart contracts "Devine Nombre" (V1, V2, V3) déployés sur Ethereum.
+Application décentralisée (DApp) Streamlit pour interagir avec les smart contracts "Devine Nombre" (V1, V2, V3, V4) déployés sur Ethereum.
 
 ## 📋 Prérequis
 
@@ -92,7 +92,8 @@ dapp/
 └── abi/
     ├── DevineNombreV1.json   # ABI Version 1
     ├── DevineNombreV2.json   # ABI Version 2
-    └── DevineNombreV3.json   # ABI Version 3
+    ├── DevineNombreV3.json   # ABI Version 3
+    └── DevineNombreV4.json   # ABI Version 4
 ```
 
 ## 🎮 Versions supportées
@@ -102,6 +103,16 @@ dapp/
 | V1 | Jeu de base simple | Non |
 | V2 | Avec récompenses | Oui (obligatoire) |
 | V3 | Multi-parties | Optionnel |
+| V4 | Confidentialité (commit-reveal) | Optionnel |
+
+### Version 4 - Particularités
+
+La V4 utilise un mécanisme **commit-reveal** pour garder le nombre secret confidentiel :
+
+1. **Création** : A génère un sel aléatoire, calcule `hash = keccak256(nombre, sel)`, et crée la partie avec le hash (le nombre n'est jamais envoyé)
+2. **Jeu** : B propose des nombres, A répond par un **indice** (PLUS_GRAND / PLUS_PETIT / CORRECT) sans révéler le nombre
+3. **Révélation** : En fin de partie, A révèle nombre + sel → le contrat vérifie le hash et l'honnêteté de tous les indices
+4. **Anti-triche** : Si A a menti → B gagne automatiquement le pot
 
 ## ⚠️ Sécurité
 

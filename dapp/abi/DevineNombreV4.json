@@ -30,10 +30,9 @@
     {
         "inputs": [
             {"internalType": "uint256", "name": "_id", "type": "uint256"},
-            {"internalType": "uint8", "name": "_nombre", "type": "uint8"},
-            {"internalType": "bytes32", "name": "_sel", "type": "bytes32"}
+            {"internalType": "uint8", "name": "_prop", "type": "uint8"}
         ],
-        "name": "revelerSecret",
+        "name": "proposer",
         "outputs": [],
         "stateMutability": "nonpayable",
         "type": "function"
@@ -41,10 +40,21 @@
     {
         "inputs": [
             {"internalType": "uint256", "name": "_id", "type": "uint256"},
-            {"internalType": "uint8", "name": "_prop", "type": "uint8"}
+            {"internalType": "uint8", "name": "_reponse", "type": "uint8"}
         ],
-        "name": "proposer",
-        "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+        "name": "repondre",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            {"internalType": "uint256", "name": "_id", "type": "uint256"},
+            {"internalType": "uint8", "name": "_nombre", "type": "uint8"},
+            {"internalType": "bytes32", "name": "_sel", "type": "bytes32"}
+        ],
+        "name": "revelerSecret",
+        "outputs": [],
         "stateMutability": "nonpayable",
         "type": "function"
     },
@@ -71,6 +81,13 @@
     },
     {
         "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "hashSecret",
+        "outputs": [{"internalType": "bytes32", "name": "", "type": "bytes32"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
         "name": "essaisMaxPartie",
         "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
         "stateMutability": "view",
@@ -85,6 +102,27 @@
     },
     {
         "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "derniereReponsePartie",
+        "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "propositionEnAttente",
+        "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "attenteReponse",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
         "name": "terminePartie",
         "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
         "stateMutability": "view",
@@ -93,6 +131,20 @@
     {
         "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
         "name": "joueurBRejoindre",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "attenteRevele",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "name": "secretRevele",
         "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
         "stateMutability": "view",
         "type": "function"
@@ -129,13 +181,6 @@
         "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
         "name": "raisonFinPartie",
         "outputs": [{"internalType": "string", "name": "", "type": "string"}],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "inputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
-        "name": "secretRevele",
-        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
         "stateMutability": "view",
         "type": "function"
     },
@@ -242,6 +287,27 @@
     },
     {
         "inputs": [],
+        "name": "enAttenteReponse",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "dernierePropEnAttente",
+        "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "enAttenteRevele",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
         "name": "derniereReponseTexte",
         "outputs": [{"internalType": "string", "name": "", "type": "string"}],
         "stateMutability": "view",
@@ -269,6 +335,26 @@
         "type": "function"
     },
     {
+        "inputs": [{"internalType": "uint256", "name": "_id", "type": "uint256"}],
+        "name": "derniereReponseTextePartie",
+        "outputs": [{"internalType": "string", "name": "", "type": "string"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [{"internalType": "uint256", "name": "_id", "type": "uint256"}],
+        "name": "getEtatPartie",
+        "outputs": [
+            {"internalType": "bool", "name": "_termine", "type": "bool"},
+            {"internalType": "bool", "name": "_attenteReponse", "type": "bool"},
+            {"internalType": "uint8", "name": "_proposition", "type": "uint8"},
+            {"internalType": "string", "name": "_derniereReponse", "type": "string"},
+            {"internalType": "bool", "name": "_attenteRevele", "type": "bool"}
+        ],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
         "anonymous": false,
         "inputs": [
             {"indexed": true, "internalType": "uint256", "name": "partieId", "type": "uint256"},
@@ -290,19 +376,32 @@
     },
     {
         "anonymous": false,
-        "inputs": [{"indexed": true, "internalType": "uint256", "name": "partieId", "type": "uint256"}],
-        "name": "SecretRevele",
+        "inputs": [
+            {"indexed": true, "internalType": "uint256", "name": "partieId", "type": "uint256"},
+            {"indexed": true, "internalType": "address", "name": "joueurB", "type": "address"},
+            {"indexed": false, "internalType": "uint8", "name": "nombre", "type": "uint8"}
+        ],
+        "name": "PropositionFaite",
         "type": "event"
     },
     {
         "anonymous": false,
         "inputs": [
             {"indexed": true, "internalType": "uint256", "name": "partieId", "type": "uint256"},
-            {"indexed": true, "internalType": "address", "name": "joueur", "type": "address"},
-            {"indexed": false, "internalType": "uint8", "name": "nombre", "type": "uint8"},
+            {"indexed": false, "internalType": "uint8", "name": "proposition", "type": "uint8"},
             {"indexed": false, "internalType": "uint8", "name": "reponse", "type": "uint8"}
         ],
-        "name": "Proposition",
+        "name": "ReponseA",
+        "type": "event"
+    },
+    {
+        "anonymous": false,
+        "inputs": [
+            {"indexed": true, "internalType": "uint256", "name": "partieId", "type": "uint256"},
+            {"indexed": false, "internalType": "uint8", "name": "nombreSecret", "type": "uint8"},
+            {"indexed": false, "internalType": "bool", "name": "aTriche", "type": "bool"}
+        ],
+        "name": "SecretRevele",
         "type": "event"
     },
     {

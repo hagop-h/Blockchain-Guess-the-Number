@@ -88,35 +88,52 @@ getPartieMises(partieId) → infos des mises
 
 ---
 
-### Version 4 - Tour par Tour Sécurisée
+### Version 4 - Confidentialité du Nombre (Commit-Reveal)
 📄 **Fichier:** `version4.sol`
 
 **Nouveautés:**
-- **Commit par hash**: Le nombre secret est caché via un hash
-- **Tour par tour**: B propose, A répond avec preuve (nombre + sel)
-- **Statistiques de base**: Victoires et defaites
+- **Commit par hash**: Le nombre secret est caché via `keccak256(nombre, sel)` — jamais révélé pendant le jeu
+- **Tour par tour**: B propose, A donne un **indice** (PLUS_GRAND / PLUS_PETIT / CORRECT) **sans révéler le nombre**
+- **Révélation en fin de partie**: A révèle nombre + sel → le contrat vérifie le hash ET l'honnêteté de tous les indices
+- **Anti-triche**: Si A a menti sur un indice → B gagne automatiquement le pot
+- **Statistiques**: Victoires et défaites par joueur
 - **Multi-parties**: Comme V3, un contrat pour plusieurs parties
 
-**Flux de jeu avancé:**
+**Flux de jeu:**
+```
+1. A génère un sel aléatoire (bytes32) et choisit un nombre (1-100)
+2. A calcule le hash : calculerHash(nombre, sel) → hash
+3. A crée la partie : creerPartie(hash, joueurB, essaisMax) payable → partieId
+4. B rejoint avec sa mise : rejoindre(partieId) payable
+5. B propose un nombre : proposer(partieId, nombre)
+6. A donne un indice : repondre(partieId, Reponse)
+   → Reponse = PLUS_PETIT (1), PLUS_GRAND (2) ou CORRECT (3)
+   → Le nombre secret n'est PAS envoyé, seul l'indice est donné
+7. Répéter 5-6 jusqu'à CORRECT ou épuisement des essais
+8. A révèle son secret : revelerSecret(partieId, nombre, sel)
+   → Le contrat vérifie que hash(nombre, sel) == hash initial
+   → Le contrat rejoue tous les tours pour vérifier chaque indice
+   → Si A a triché → B gagne le pot
+```
+
+**Exemple avec Remix:**
 ```solidity
-// 1. A calcule le hash du nombre secret (côté client ou via le contrat)
-bytes32 hash = calculerHash(42, 0x123...); // nombre + sel aléatoire
+// Générer un sel (en console Remix ou JS) :
+sel = web3.utils.randomHex(32)  // ex: 0x4a8b3f9e...
 
-// 2. A crée la partie avec le hash (pas le nombre!)
-creerPartie(hash, joueurB, essaisMax) payable → partieId
+// Calculer le hash :
+calculerHash(42, 0x4a8b3f9e...)  // → 0xabc123...
 
-// 3. B rejoint avec sa mise
-rejoindre(partieId) payable
+// Créer la partie :
+creerPartie(0xabc123..., 0xAdresseB, 5)  // avec mise ETH optionnelle
 
-// 4. A révèle le secret (vérification du hash)
-revelerSecret(partieId, 42, 0x123...)
+// Pendant le jeu, A donne des indices :
+repondre(0, 2)  // PLUS_GRAND (la proposition de B était trop petite)
+repondre(0, 1)  // PLUS_PETIT (la proposition de B était trop grande)
+repondre(0, 3)  // CORRECT (B a trouvé!)
 
-// 5. B fait ses propositions
-proposer(partieId, nombre) → Reponse
-
-// 6. Consultation de l'historique et stats
-getHistorique(partieId) → nombres[], reponses[], timestamps[]
-getStats(adresse) → victoires, defaites, gainsTotal
+// En fin de partie, A révèle :
+revelerSecret(0, 42, 0x4a8b3f9e...)
 ```
 
 ---
@@ -141,7 +158,9 @@ streamlit run app.py
 - ✅ Affichage des mises et du pot (V2/V3/V4)
 - ✅ Fonction "Rejoindre" pour les parties avec mise
 - ✅ Gestion multi-parties (V3/V4)
-- ✅ Reponse Joueur A (V4)
+- ✅ Réponse Joueur A par indice (V4)
+- ✅ Révélation du secret en fin de partie (V4)
+- ✅ Génération de sel et calcul de hash (V4)
 
 ### Utilisation
 

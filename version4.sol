@@ -4,21 +4,27 @@ pragma solidity ^0.8.20;
 /*
     ╔═══════════════════════════════════════════════════════════════╗
     ║                    DEVINE NOMBRE - VERSION 4                  ║
-    ║                     Version Tour par Tour                     ║
+    ║               Jeu avec confidentialité du nombre              ║
     ╠═══════════════════════════════════════════════════════════════╣
     ║  Fonctionnalités:                                             ║
     ║  - Multi-parties avec mises ETH                               ║
-    ║  - Secret reste caché jusqu'à la fin                          ║
-    ║  - B propose, A répond avec preuve                            ║
-    ║  - Anti-triche garanti par le hash                            ║
+    ║  - Nombre secret JAMAIS révélé pendant le jeu                 ║
+    ║  - A donne un indice (PLUS_GRAND/PLUS_PETIT/CORRECT)          ║
+    ║  - En fin de partie, A révèle nombre+sel pour prouver         ║
+    ║    son honnêteté → le contrat vérifie tout l'historique       ║
+    ║  - Si A a triché (mauvais indice) → B gagne automatiquement  ║
     ╚═══════════════════════════════════════════════════════════════╝
     
     WORKFLOW:
-    1. A crée partie avec hash(nombre, sel)
+    1. A crée partie avec hash(nombre, sel) — le nombre reste secret
     2. B rejoint (si mise)
     3. B propose un nombre → en attente de réponse de A
-    4. A répond avec preuve (nombre + sel) → contrat vérifie et donne réponse
-    5. Répéter 3-4 jusqu'à victoire ou plus d'essais
+    4. A donne un indice (PLUS_GRAND / PLUS_PETIT / CORRECT) SANS
+       révéler le nombre → le contrat stocke l'historique
+    5. Répéter 3-4 jusqu'à CORRECT ou plus d'essais
+    6. A révèle nombre+sel → le contrat vérifie le hash ET
+       l'honnêteté de tous les indices donnés
+    7. Si A a triché → B gagne le pot. Sinon → résultat normal.
 */
 
 contract DevineNombreV4 {
@@ -30,7 +36,7 @@ contract DevineNombreV4 {
     enum Reponse { AUCUNE, PLUS_PETIT, PLUS_GRAND, CORRECT }
 
     // ═══════════════════════════════════════════════════════════════
-    // VARIABLES D'ÉTAT - Stockage séparé pour éviter "Stack too deep"
+    // VARIABLES D'ÉTAT
     // ═══════════════════════════════════════════════════════════════
 
     uint256 public nombreParties;
@@ -46,14 +52,20 @@ contract DevineNombreV4 {
     mapping(uint256 => Reponse) public derniereReponsePartie;
     
     // Tour par tour
-    mapping(uint256 => uint8) public propositionEnAttente;  // La proposition de B en attente
-    mapping(uint256 => bool) public attenteReponse;         // true = B a proposé, attend réponse de A
+    mapping(uint256 => uint8) public propositionEnAttente;
+    mapping(uint256 => bool) public attenteReponse;
+    
+    // Historique des tours (pour vérification à la révélation)
+    mapping(uint256 => uint8[]) internal propositionsHistorique;
+    mapping(uint256 => Reponse[]) internal reponsesHistorique;
     
     // État partie
     mapping(uint256 => bool) public terminePartie;
     mapping(uint256 => bool) public joueurBRejoindre;
     mapping(uint256 => address) public gagnantPartie;
     mapping(uint256 => string) public raisonFinPartie;
+    mapping(uint256 => bool) public attenteRevele;   // true = jeu fini logiquement, A doit révéler
+    mapping(uint256 => bool) public secretRevele;     // true = A a révélé son secret
     
     // Mises par partie
     mapping(uint256 => uint256) public miseAPartie;
@@ -72,6 +84,7 @@ contract DevineNombreV4 {
     event JoueurBARejoint(uint256 indexed partieId, address indexed joueurB, uint256 mise);
     event PropositionFaite(uint256 indexed partieId, address indexed joueurB, uint8 nombre);
     event ReponseA(uint256 indexed partieId, uint8 proposition, Reponse reponse);
+    event SecretRevele(uint256 indexed partieId, uint8 nombreSecret, bool aTriche);
     event PartieTerminee(uint256 indexed partieId, address indexed gagnant, string raison);
 
     // ═══════════════════════════════════════════════════════════════
@@ -139,6 +152,7 @@ contract DevineNombreV4 {
     function proposer(uint256 _id, uint8 _prop) external partieExiste(_id) {
         require(msg.sender == joueurBPartie[_id], "Pas joueur B");
         require(!terminePartie[_id], "Partie terminee");
+        require(!attenteRevele[_id], "Attente revelation de A");
         require(joueurBRejoindre[_id], "B doit rejoindre");
         require(!attenteReponse[_id], "Attendre reponse de A");
         require(_prop >= 1 && _prop <= 100, "Proposition 1-100");
@@ -151,34 +165,80 @@ contract DevineNombreV4 {
         emit PropositionFaite(_id, msg.sender, _prop);
     }
 
-    /// @notice Joueur A répond avec preuve (nombre + sel) - Le contrat vérifie le hash
-    function repondre(uint256 _id, uint8 _nombre, bytes32 _sel) external partieExiste(_id) {
+    /// @notice Joueur A donne un indice SANS révéler le nombre secret
+    function repondre(uint256 _id, Reponse _reponse) external partieExiste(_id) {
         require(msg.sender == joueurAPartie[_id], "Pas joueur A");
         require(!terminePartie[_id], "Partie terminee");
         require(attenteReponse[_id], "Pas de proposition en attente");
-        require(keccak256(abi.encodePacked(_nombre, _sel)) == hashSecret[_id], "Hash incorrect - vous trichez!");
-        require(_nombre >= 1 && _nombre <= 100, "Nombre invalide");
+        require(
+            _reponse == Reponse.PLUS_PETIT || 
+            _reponse == Reponse.PLUS_GRAND || 
+            _reponse == Reponse.CORRECT, 
+            "Reponse invalide"
+        );
 
         uint8 prop = propositionEnAttente[_id];
-        Reponse rep;
         
-        if (prop < _nombre) {
-            rep = Reponse.PLUS_GRAND;
-        } else if (prop > _nombre) {
-            rep = Reponse.PLUS_PETIT;
-        } else {
-            rep = Reponse.CORRECT;
-        }
+        // Stocker dans l'historique pour vérification ultérieure
+        propositionsHistorique[_id].push(prop);
+        reponsesHistorique[_id].push(_reponse);
         
-        derniereReponsePartie[_id] = rep;
+        derniereReponsePartie[_id] = _reponse;
         attenteReponse[_id] = false;
         
-        emit ReponseA(_id, prop, rep);
+        emit ReponseA(_id, prop, _reponse);
 
-        if (rep == Reponse.CORRECT) {
-            _terminer(_id, joueurBPartie[_id], "B a trouve!");
-        } else if (essaisUtilisesPartie[_id] >= essaisMaxPartie[_id]) {
-            _terminer(_id, joueurAPartie[_id], "Plus d'essais - A gagne");
+        // Si CORRECT ou plus d'essais → passer en attente de révélation
+        if (_reponse == Reponse.CORRECT || essaisUtilisesPartie[_id] >= essaisMaxPartie[_id]) {
+            attenteRevele[_id] = true;
+        }
+    }
+
+    /// @notice Joueur A révèle le nombre secret en fin de partie
+    /// Le contrat vérifie le hash ET l'honnêteté de tous les indices
+    function revelerSecret(uint256 _id, uint8 _nombre, bytes32 _sel) external partieExiste(_id) {
+        require(msg.sender == joueurAPartie[_id], "Pas joueur A");
+        require(attenteRevele[_id], "Pas en attente de revelation");
+        require(!secretRevele[_id], "Deja revele");
+        require(keccak256(abi.encodePacked(_nombre, _sel)) == hashSecret[_id], "Hash incorrect");
+        require(_nombre >= 1 && _nombre <= 100, "Nombre invalide");
+
+        secretRevele[_id] = true;
+
+        // Vérifier l'honnêteté de toutes les réponses de A
+        bool aTriche = false;
+        for (uint i = 0; i < propositionsHistorique[_id].length; i++) {
+            uint8 prop = propositionsHistorique[_id][i];
+            Reponse repDonnee = reponsesHistorique[_id][i];
+            Reponse repAttendue;
+            
+            if (prop < _nombre) {
+                repAttendue = Reponse.PLUS_GRAND;
+            } else if (prop > _nombre) {
+                repAttendue = Reponse.PLUS_PETIT;
+            } else {
+                repAttendue = Reponse.CORRECT;
+            }
+            
+            if (repDonnee != repAttendue) {
+                aTriche = true;
+                break;
+            }
+        }
+
+        emit SecretRevele(_id, _nombre, aTriche);
+
+        if (aTriche) {
+            // A a triché → B gagne automatiquement
+            _terminer(_id, joueurBPartie[_id], "A a triche - B gagne");
+        } else {
+            // A était honnête → résultat normal
+            Reponse derniereRep = reponsesHistorique[_id][reponsesHistorique[_id].length - 1];
+            if (derniereRep == Reponse.CORRECT) {
+                _terminer(_id, joueurBPartie[_id], "B a trouve!");
+            } else {
+                _terminer(_id, joueurAPartie[_id], "Plus d'essais - A gagne");
+            }
         }
     }
 
@@ -227,6 +287,7 @@ contract DevineNombreV4 {
     function joueurBARejoint() external view returns (bool) { return joueurBRejoindre[_lastId()]; }
     function enAttenteReponse() external view returns (bool) { return attenteReponse[_lastId()]; }
     function dernierePropEnAttente() external view returns (uint8) { return propositionEnAttente[_lastId()]; }
+    function enAttenteRevele() external view returns (bool) { return attenteRevele[_lastId()]; }
 
     function derniereReponseTexte() external view returns (string memory) {
         return _repTexte(derniereReponsePartie[_lastId()]);
@@ -276,13 +337,15 @@ contract DevineNombreV4 {
         bool _termine,
         bool _attenteReponse,
         uint8 _proposition,
-        string memory _derniereReponse
+        string memory _derniereReponse,
+        bool _attenteRevele
     ) {
         return (
             terminePartie[_id],
             attenteReponse[_id],
             propositionEnAttente[_id],
-            _repTexte(derniereReponsePartie[_id])
+            _repTexte(derniereReponsePartie[_id]),
+            attenteRevele[_id]
         );
     }
 

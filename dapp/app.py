@@ -139,7 +139,7 @@ with st.sidebar:
     elif "Version 3" in version:
         st.info("🎯 Multi-parties: plusieurs jeux simultanés sur un seul contrat")
     elif "Version 4" in version:
-        st.info("🔐 Version avancée: commit-reveal, historique, stats, timeouts")
+        st.info("🔐 Confidentialité: nombre secret caché, A donne des indices, révélation en fin de partie")
     
     st.divider()
     
@@ -286,7 +286,8 @@ if st.session_state.connected and st.session_state.contract:
                 <li>Trouvez la fonction orange <strong><code>creerPartie</code></strong></li>
                 <li>Remplissez les paramètres :
                     <ul>
-                        <li><code>_nombreSecret</code> : le nombre à deviner (1-100)</li>
+                        <li><strong>V3 :</strong> <code>_nombreSecret</code> : le nombre à deviner (1-100)</li>
+                        <li><strong>V4 :</strong> <code>_hash</code> : appelez d'abord <code>calculerHash(nombre, sel)</code> avec votre nombre secret (1-100) et un sel (bytes32), puis copiez le hash retourné</li>
                         <li><code>_joueurB</code> : l'adresse Ethereum du joueur B (ex: 0x123...)</li>
                         <li><code>_essaisMax</code> : nombre d'essais autorisés (ex: 7)</li>
                     </ul>
@@ -349,6 +350,9 @@ if st.session_state.connected and st.session_state.contract:
             except Exception as e:
                 st.warning(f"Partie {partie_id} non trouvée ou erreur: {e}")
         
+        # V4 spécifique
+        attente_revele = False
+        
         if "Version 4" in version:
             try:
                 partie_id = st.session_state.partie_id
@@ -362,9 +366,10 @@ if st.session_state.connected and st.session_state.contract:
                 mise_a = contract.functions.miseAPartie(partie_id).call()
                 mise_b = contract.functions.miseBPartie(partie_id).call()
                 pot = contract.functions.potPartie(partie_id).call()
-                # V4 Tour par tour: vérifier si en attente de réponse de A
+                # V4 Tour par tour
                 attente_reponse = contract.functions.attenteReponse(partie_id).call()
                 proposition_en_attente = contract.functions.propositionEnAttente(partie_id).call()
+                attente_revele = contract.functions.attenteRevele(partie_id).call()
             except Exception as e:
                 st.warning(f"Partie {partie_id} non trouvée ou erreur: {e}")
         
@@ -411,17 +416,26 @@ if st.session_state.connected and st.session_state.contract:
             
             # Statut tour par tour pour V4
             if "Version 4" in version:
-                if attente_reponse:
-                    st.warning(f"⏳ Proposition {proposition_en_attente} en attente - A doit répondre")
+                if attente_revele:
+                    st.error("🔓 Jeu terminé logiquement - A doit révéler son secret")
+                elif attente_reponse:
+                    st.warning(f"⏳ Proposition {proposition_en_attente} en attente - A doit donner un indice")
                 else:
                     st.success("🎮 B peut proposer un nombre")
             
             if termine:
                 try:
-                    gagnant = contract.functions.gagnant().call()
-                    raison = contract.functions.raisonFin().call()
-                    st.success(f"🏆 Gagnant: {gagnant[:10]}...")
-                    st.info(f"📝 Raison: {raison}")
+                    if "Version 4" in version:
+                        gagnant_addr = contract.functions.gagnantPartie(st.session_state.partie_id).call()
+                        raison_fin = contract.functions.raisonFinPartie(st.session_state.partie_id).call()
+                    elif "Version 3" in version:
+                        gagnant_addr = contract.functions.gagnantPartie(st.session_state.partie_id).call()
+                        raison_fin = contract.functions.raisonFinPartie(st.session_state.partie_id).call()
+                    else:
+                        gagnant_addr = contract.functions.gagnant().call()
+                        raison_fin = contract.functions.raisonFin().call()
+                    st.success(f"🏆 Gagnant: {gagnant_addr[:10]}...")
+                    st.info(f"📝 Raison: {raison_fin}")
                 except:
                     pass
         
@@ -448,29 +462,23 @@ if st.session_state.connected and st.session_state.contract:
         # Zone de jeu
         if not termine:
             # ═══════════════════════════════════════════════════════════════
-            # SECTION JOUEUR A - Répondre (V4 Tour par Tour)
+            # SECTION JOUEUR A - Donner un indice (V4 Tour par Tour)
+            # Le nombre secret n'est JAMAIS révélé ici, seulement un indice
             # ═══════════════════════════════════════════════════════════════
-            if "Version 4" in version and attente_reponse:
-                st.subheader("🅰️ Joueur A - Répondre à la Proposition")
+            if "Version 4" in version and attente_reponse and not attente_revele:
+                st.subheader("🅰️ Joueur A - Donner un Indice")
                 st.warning(f"📨 Joueur B a proposé : **{proposition_en_attente}**")
-                st.info("Entrez votre nombre secret et sel pour répondre (le contrat vérifiera le hash)")
+                st.info("🔐 Choisissez l'indice à donner à B. Votre nombre reste secret ! L'honnêteté sera vérifiée à la fin.")
                 
-                col_a1, col_a2 = st.columns(2)
-                with col_a1:
-                    nombre_secret_a = st.number_input(
-                        "Votre nombre secret (1-100)",
-                        min_value=1,
-                        max_value=100,
-                        value=50,
-                        step=1,
-                        key="nombre_secret_a"
-                    )
-                with col_a2:
-                    sel_a = st.text_input(
-                        "Votre sel (bytes32)",
-                        placeholder="0x1234...",
-                        key="sel_a"
-                    )
+                reponse_choix = st.selectbox(
+                    "Votre indice",
+                    ["PLUS_GRAND", "PLUS_PETIT", "CORRECT"],
+                    index=0,
+                    key="reponse_choix"
+                )
+                # Convertir en valeur enum: PLUS_PETIT=1, PLUS_GRAND=2, CORRECT=3
+                reponse_map = {"PLUS_PETIT": 1, "PLUS_GRAND": 2, "CORRECT": 3}
+                reponse_val = reponse_map[reponse_choix]
                 
                 private_key_a = st.text_input(
                     "🔑 Clé privée Joueur A",
@@ -479,8 +487,8 @@ if st.session_state.connected and st.session_state.contract:
                     key="pk_a"
                 )
                 
-                if st.button("📤 Répondre à B", type="primary", key="btn_repondre"):
-                    if private_key_a and sel_a:
+                if st.button("📤 Envoyer l'indice", type="primary", key="btn_repondre"):
+                    if private_key_a:
                         try:
                             pk_clean = normalize_hex(private_key_a, "Cle privee", expected_len=64)
                             account_a = Account.from_key(pk_clean)
@@ -488,17 +496,12 @@ if st.session_state.connected and st.session_state.contract:
                             if account_a.address.lower() != joueur_a.lower():
                                 st.error(f"⚠️ Votre adresse ne correspond pas au joueur A")
                             else:
-                                # Convertir le sel en bytes32
-                                sel_hex = normalize_hex(sel_a, "Sel", max_len=64)[2:]
-                                sel_bytes = bytes.fromhex(sel_hex.zfill(64))
-                                
                                 nonce = web3.eth.get_transaction_count(account_a.address)
                                 partie_id = st.session_state.partie_id
                                 
                                 tx = contract.functions.repondre(
                                     partie_id,
-                                    nombre_secret_a,
-                                    sel_bytes
+                                    reponse_val
                                 ).build_transaction({
                                     'from': account_a.address,
                                     'nonce': nonce,
@@ -513,10 +516,89 @@ if st.session_state.connected and st.session_state.contract:
                                     receipt = web3.eth.wait_for_transaction_receipt(tx_hash)
                                 
                                 if receipt.status == 1:
-                                    st.success("✅ Réponse envoyée!")
+                                    st.success("✅ Indice envoyé!")
                                     st.rerun()
                                 else:
-                                    st.error("❌ Transaction échouée - vérifiez le hash!")
+                                    st.error("❌ Transaction échouée!")
+                        except ValueError as e:
+                            st.error(f"❌ Erreur: {e}")
+                        except Exception as e:
+                            st.error(f"❌ Erreur: {e}")
+                    else:
+                        st.warning("⚠️ Entrez votre clé privée")
+                
+                st.divider()
+            
+            # ═══════════════════════════════════════════════════════════════
+            # SECTION JOUEUR A - Révéler le secret (fin de partie V4)
+            # A doit prouver son honnêteté en révélant nombre + sel
+            # ═══════════════════════════════════════════════════════════════
+            if "Version 4" in version and attente_revele:
+                st.subheader("🔓 Joueur A - Révéler le Secret")
+                st.error("⚠️ Le jeu est terminé logiquement. Vous devez maintenant révéler votre nombre secret et votre sel pour prouver votre honnêteté.")
+                st.info("Le contrat vérifiera le hash ET que tous vos indices étaient corrects. Si vous avez triché, B gagne automatiquement !")
+                
+                col_r1, col_r2 = st.columns(2)
+                with col_r1:
+                    nombre_revele = st.number_input(
+                        "Votre nombre secret (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=50,
+                        step=1,
+                        key="nombre_revele"
+                    )
+                with col_r2:
+                    sel_revele = st.text_input(
+                        "Votre sel (bytes32)",
+                        placeholder="0x1234...",
+                        key="sel_revele"
+                    )
+                
+                private_key_a_rev = st.text_input(
+                    "🔑 Clé privée Joueur A",
+                    type="password",
+                    placeholder="0x...",
+                    key="pk_a_rev"
+                )
+                
+                if st.button("🔓 Révéler le Secret", type="primary", key="btn_reveler"):
+                    if private_key_a_rev and sel_revele:
+                        try:
+                            pk_clean = normalize_hex(private_key_a_rev, "Cle privee", expected_len=64)
+                            account_a = Account.from_key(pk_clean)
+                            
+                            if account_a.address.lower() != joueur_a.lower():
+                                st.error(f"⚠️ Votre adresse ne correspond pas au joueur A")
+                            else:
+                                sel_hex = normalize_hex(sel_revele, "Sel", max_len=64)[2:]
+                                sel_bytes = bytes.fromhex(sel_hex.zfill(64))
+                                
+                                nonce = web3.eth.get_transaction_count(account_a.address)
+                                partie_id = st.session_state.partie_id
+                                
+                                tx = contract.functions.revelerSecret(
+                                    partie_id,
+                                    nombre_revele,
+                                    sel_bytes
+                                ).build_transaction({
+                                    'from': account_a.address,
+                                    'nonce': nonce,
+                                    'gas': 300000,
+                                    'gasPrice': web3.eth.gas_price
+                                })
+                                
+                                signed_tx = web3.eth.account.sign_transaction(tx, pk_clean)
+                                tx_hash = web3.eth.send_raw_transaction(signed_tx.raw_transaction)
+                                
+                                with st.spinner("⏳ Vérification en cours..."):
+                                    receipt = web3.eth.wait_for_transaction_receipt(tx_hash)
+                                
+                                if receipt.status == 1:
+                                    st.success("✅ Secret révélé et vérifié!")
+                                    st.rerun()
+                                else:
+                                    st.error("❌ Transaction échouée - hash incorrect!")
                         except ValueError as e:
                             st.error(f"❌ Erreur: {e}")
                         except Exception as e:
@@ -582,8 +664,8 @@ if st.session_state.connected and st.session_state.contract:
             # Formulaire de proposition
             peut_jouer = joueur_b_a_rejoint or mise_a == 0
             if "Version 4" in version:
-                # V4 Tour par tour: B peut jouer seulement si pas en attente de réponse de A
-                peut_jouer = peut_jouer and not attente_reponse
+                # V4 Tour par tour: B peut jouer seulement si pas en attente de réponse/révélation de A
+                peut_jouer = peut_jouer and not attente_reponse and not attente_revele
             if peut_jouer:
                 st.subheader("🎮 Faire une Proposition")
                 
@@ -671,14 +753,18 @@ if st.session_state.connected and st.session_state.contract:
             st.markdown('<div class="success-box">', unsafe_allow_html=True)
             st.subheader("🏁 Partie Terminée!")
             try:
-                gagnant = contract.functions.gagnant().call()
-                raison = contract.functions.raisonFin().call()
-                
-                if gagnant.lower() == joueur_b.lower():
-                    st.balloons()
-                    st.success(f"🎉 Le Joueur B a gagné! {raison}")
+                if "Version 4" in version or "Version 3" in version:
+                    gagnant_fin = contract.functions.gagnantPartie(st.session_state.partie_id).call()
+                    raison_fin = contract.functions.raisonFinPartie(st.session_state.partie_id).call()
                 else:
-                    st.info(f"😔 Le Joueur A a gagné. {raison}")
+                    gagnant_fin = contract.functions.gagnant().call()
+                    raison_fin = contract.functions.raisonFin().call()
+                
+                if gagnant_fin.lower() == joueur_b.lower():
+                    st.balloons()
+                    st.success(f"🎉 Le Joueur B a gagné! {raison_fin}")
+                else:
+                    st.info(f"😔 Le Joueur A a gagné. {raison_fin}")
             except:
                 st.info("La partie est terminée.")
             st.markdown('</div>', unsafe_allow_html=True)
@@ -749,11 +835,12 @@ else:
     with col4:
         st.subheader("🔐 Version 4")
         st.markdown("""
-        **Avancée Sécurisée**
-        - Commit-Reveal (hash)
-        - Historique on-chain
-        - Statistiques joueurs
-        - Timeouts & annulation
+        **Confidentialité du nombre**
+        - Hash commit-reveal
+        - Nombre secret JAMAIS révélé pendant le jeu
+        - A donne des indices (PLUS GRAND/PETIT)
+        - Révélation en fin de partie
+        - Anti-triche vérifié par le contrat
         """)
     
     st.divider()
